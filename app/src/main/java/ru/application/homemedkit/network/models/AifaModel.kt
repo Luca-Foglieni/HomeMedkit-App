@@ -1,6 +1,8 @@
 package ru.application.homemedkit.network.models
 
 import kotlinx.serialization.Serializable
+import ru.application.homemedkit.utils.enums.DoseType
+import ru.application.homemedkit.utils.enums.DrugType
 
 // Response of the AIFA "Banca Dati Farmaci" search (api.aifa.gov.it/aifa-bdf-eif-be)
 
@@ -53,8 +55,26 @@ fun AifaResponse.toMainModel(aic: String): MainModel? {
             form = form,
             // "600 mg COMPRESSA RIVESTITA" -> "600 mg"
             dosage = medicine.descrizioneFormaDosaggio?.replace(form, "", ignoreCase = true)?.trim(),
-            // "\" 600 MG COMPRESSE RIVESTITE\" 30 COMPRESSE IN BLISTER" -> "30 COMPRESSE IN BLISTER"
-            quantity = pack.denominazionePackage?.substringAfterLast('"')?.trim()
+            // "\" 600 MG COMPRESSE RIVESTITE\" 30 COMPRESSE IN BLISTER" -> "30"
+            quantity = pack.denominazionePackage?.substringAfterLast('"')?.let(::packageQuantity)
         )
     )
 }
+
+// Word stems of the forms counted in pieces (COMPRESS, CAPSUL, BUSTIN...)
+private val PIECE_FORMS = DrugType.entries
+    .filter { it.doseType == DoseType.PIECES }
+    .flatMap(DrugType::itValues)
+
+// A number (decimal comma allowed) followed by a unit (G, ML) or by a form counted in pieces
+private val PACKAGE_QUANTITY = Regex(
+    """(?<![\d.,])(\d+(?:[.,]\d+)?)(?:\s*(?:G|ML)\b|\s+(?:${PIECE_FORMS.joinToString("|") { Regex.escape(it) }}))""",
+    RegexOption.IGNORE_CASE
+)
+
+/**
+ * Package size from an AIFA package description, e.g. "TUBO 10 G CREMA 1%" -> "10", "30 COMPRESSE IN BLISTER" -> "30".
+ * The quantity is not always the first word, and a bare number such as the "1" of "1%" is not a quantity.
+ */
+private fun packageQuantity(description: String) =
+    PACKAGE_QUANTITY.find(description)?.groupValues?.get(1)?.replace(',', '.')
